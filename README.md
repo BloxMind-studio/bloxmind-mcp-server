@@ -1,29 +1,75 @@
 # BloxMind MCP Server
 
-`@bloxmind-studio/mcp-server` — Luau script bridges and **Model Context Protocol**
-(MCP) logic for BloxMind Studio.
+`@bloxmind-studio/mcp-server` — a standalone **Roblox Studio MCP broker**.
 
-This repository contains the MCP-facing layer:
-- Studio MCP broker (loopback broker exposing `roblox-studio` MCP tools)
-- Roblox Studio ↔ MCP orchestration
-- Luau script bridges used to read/write the live Studio project
-- OpenCode MCP server configuration
+It exposes Roblox Studio's own MCP helper over a loopback HTTP endpoint, so any
+MCP-capable client (OpenCode, a test harness, another host app) can list and call
+Studio tools:
 
-## Relationship to other repos
+```
+client ──HTTP──▶ 127.0.0.1:<port>/mcp  ──stdio──▶ StudioMCP.exe ──▶ Roblox Studio
+```
 
-| Repo | Role |
-|------|------|
-| `bloxmind-desktop` | Public UI. Connects to Studio through this MCP server. |
-| `bloxmind-core-engine` | AI orchestration that drives this MCP server's tools. |
+This is **not** required for the desktop app, which embeds the same broker in its
+Electron main process. See `bloxmind-desktop/docs/ARCHITECTURE.md` for the
+canonical map: the desktop's `electron/services/StudioMcpBroker.ts` is the source
+of truth, and this package is a derived, standalone distribution.
+
+## Usage
+
+```bash
+pnpm build
+node dist/cli.js
+```
+
+The process prints exactly one machine-readable line on **stdout**:
+
+```json
+{"url":"http://127.0.0.1:51234/mcp","token":"…","headers":{"Authorization":"Bearer …"}}
+```
+
+Everything else (including Studio helper logs) goes to **stderr**. The token is
+never part of the URL.
+
+| Variable | Meaning |
+|----------|---------|
+| `BLOXMIND_WORKSPACE` | Working directory for the helper process. Defaults to `~/BloxMind`. |
+| `BLOXMIND_STUDIO_TOKEN` | Use a fixed bearer token instead of a fresh per-launch one. |
+| `LOCALAPPDATA` / `ComSpec` / `SystemRoot` | Override Windows helper discovery inputs (normally inherited). |
+
+`--print-tools` prints the tool names Studio exposes and exits.
+
+## Security guards
+
+The broker is loopback-only, but loopback is not a trust boundary — any local
+process, and any web page that can reach `127.0.0.1`, could otherwise drive the
+user's open Studio session. It therefore enforces:
+
+- **Per-launch bearer token** on every request (timing-safe comparison).
+- **DNS-rebinding guard:** only `127.0.0.1:<port>`, `localhost:<port>` and
+  `[::1]:<port>` are accepted as `Host`; anything else is `403`.
+- **4 MB request cap** (`413`) and **32 session cap** (`503`).
+- Only `POST /mcp`; anything else is `404`.
+- New sessions are refused (`503`) until Studio's helper is actually reachable.
 
 ## Development
 
 ```bash
 pnpm install
-pnpm dev        # watch mode
+pnpm dev        # run the broker from source
 pnpm build      # compile to dist/
-pnpm typecheck  # type-check only
+pnpm typecheck
+pnpm lint
+pnpm test
 ```
 
-> **Note:** The MCP broker binds to a loopback port and authenticates via a
-> bearer token so the token never appears in the surface URL.
+The package builds as ES modules (`moduleResolution: NodeNext`), so relative
+imports carry `.js` extensions and `node dist/cli.js` works directly.
+
+## Relationship to the other repositories
+
+| Repo | Role |
+|------|------|
+| `bloxmind-desktop` | The shipping app; embeds the canonical broker and the OpenCode engine. |
+| `bloxmind-mcp-server` | This standalone broker (derived from the desktop's implementation). |
+| `bloxmind-core-engine` | Optional auth-gated relay to a private OpenCode instance. Unrelated to Studio bridging. |

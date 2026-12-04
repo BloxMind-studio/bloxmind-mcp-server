@@ -1,0 +1,4 @@
+allowBuilds:
+  esbuild: true
+# pnpm 10+ reads build-script approvals from here.
+# esbuild (used by tsx/vitest) needs its postinstall to place its binary.

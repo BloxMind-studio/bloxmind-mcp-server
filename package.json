@@ -1,7 +1,7 @@
 {
   "name": "@bloxmind-studio/mcp-server",
-  "version": "0.9.96",
-  "description": "BloxMind MCP Server — Luau script bridges and Model Context Protocol logic",
+  "version": "0.9.97",
+  "description": "BloxMind MCP Server — standalone Roblox Studio MCP broker",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -10,18 +10,29 @@
     "type": "git",
     "url": "https://github.com/BloxMind-studio/bloxmind-mcp-server.git"
   },
+  "bin": {
+    "bloxmind-mcp": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@12.21.0",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.json",
-    "start": "node dist/index.js",
-    "typecheck": "tsc --noEmit",
+    "dev": "tsx src/cli.ts",
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "pnpm clean && tsc -p tsconfig.json",
+    "start": "node dist/cli.js",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "lint": "biome check src/",
     "lint:fix": "biome check --write src/",
     "test": "vitest run"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.26.0",
-    "effect": "^3.22.0"
+    "@modelcontextprotocol/sdk": "1.26.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.3.14",
