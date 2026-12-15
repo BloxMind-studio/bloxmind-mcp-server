@@ -11,9 +11,10 @@ client ──HTTP──▶ 127.0.0.1:<port>/mcp  ──stdio──▶ StudioMCP.
 ```
 
 This is **not** required for the desktop app, which embeds the same broker in its
-Electron main process. See `bloxmind-desktop/docs/ARCHITECTURE.md` for the
-canonical map: the desktop's `electron/services/StudioMcpBroker.ts` is the source
-of truth, and this package is a derived, standalone distribution.
+Electron main process. Both hosts import **one** implementation,
+`@bloxmind/studio-bridge`, which lives in the desktop repository at
+`packages/studio-bridge`. This package re-exports it, so there is no second copy
+to keep in sync. See `bloxmind-desktop/docs/ARCHITECTURE.md` for the full map.
 
 ## Usage
 
@@ -55,7 +56,7 @@ user's open Studio session. It therefore enforces:
 ## Development
 
 ```bash
-pnpm install
+pnpm install    # requires the bloxmind-desktop checkout beside this one
 pnpm dev        # run the broker from source
 pnpm build      # compile to dist/
 pnpm typecheck
@@ -70,6 +71,6 @@ imports carry `.js` extensions and `node dist/cli.js` works directly.
 
 | Repo | Role |
 |------|------|
-| `bloxmind-desktop` | The shipping app; embeds the canonical broker and the OpenCode engine. |
-| `bloxmind-mcp-server` | This standalone broker (derived from the desktop's implementation). |
+| `bloxmind-desktop` | The shipping app; hosts `packages/studio-bridge` (the shared broker) and the OpenCode engine. |
+| `bloxmind-mcp-server` | This standalone broker; depends on the shared package. |
 | `bloxmind-core-engine` | Optional auth-gated relay to a private OpenCode instance. Unrelated to Studio bridging. |

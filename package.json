@@ -1,7 +1,7 @@
 {
   "name": "@bloxmind-studio/mcp-server",
   "version": "0.9.97",
-  "description": "BloxMind MCP Server — standalone Roblox Studio MCP broker",
+  "description": "BloxMind MCP Server \u2014 standalone Roblox Studio MCP broker",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -22,16 +22,18 @@
   },
   "packageManager": "pnpm@12.21.0",
   "scripts": {
-    "dev": "tsx src/cli.ts",
+    "dev": "pnpm bridge:build && tsx src/cli.ts",
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
-    "build": "pnpm clean && tsc -p tsconfig.json",
+    "build": "pnpm bridge:build && pnpm clean && tsc -p tsconfig.json",
     "start": "node dist/cli.js",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "typecheck": "pnpm bridge:build && tsc --noEmit && tsc -p tsconfig.test.json",
     "lint": "biome check src/",
     "lint:fix": "biome check --write src/",
-    "test": "vitest run"
+    "test": "pnpm bridge:build && vitest run",
+    "bridge:build": "pnpm --dir ../bloxmind-desktop/packages/studio-bridge build"
   },
   "dependencies": {
+    "@bloxmind/studio-bridge": "link:../bloxmind-desktop/packages/studio-bridge",
     "@modelcontextprotocol/sdk": "1.26.0"
   },
   "devDependencies": {

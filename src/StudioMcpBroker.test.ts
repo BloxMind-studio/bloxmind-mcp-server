@@ -1,5 +1,7 @@
 import { request as httpRequest } from "node:http";
 
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -35,7 +37,11 @@ function fakeUpstream(overrides: Partial<StudioMcpUpstream> = {}): StudioMcpUpst
 
 async function startBroker(
   upstream: StudioMcpUpstream = fakeUpstream(),
-  options: { token?: string; openBlender?: () => Promise<void> } = {},
+  options: {
+    token?: string;
+    openBlender?: () => Promise<void>;
+    toolCallTimeoutMs?: number;
+  } = {},
 ): Promise<{ broker: StudioMcpBrokerResource; port: number }> {
   const broker = await startStudioMcpBroker(upstream, options);
   brokers.push(broker);
@@ -222,4 +228,100 @@ describe("info", () => {
     expect(broker.info.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
     expect(broker.info.url).not.toContain(broker.info.token);
   });
+});
+
+async function connectClient(broker: StudioMcpBrokerResource): Promise<Client> {
+  const client = new Client({ name: "deadline-test", version: "1.0.0" });
+  const transport = new StreamableHTTPClientTransport(new URL(broker.info.url), {
+    requestInit: { headers: broker.info.headers },
+  });
+  await client.connect(transport);
+  return client;
+}
+
+/** Waits for a condition a tool call changes from another task. */
+async function waitFor(predicate: () => boolean, timeoutMs = 3_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error("condition not reached");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+/** An upstream call that never answers until it is aborted, like Studio on a lost connection. */
+function hangingUpstream(onSignal: (signal: AbortSignal | undefined) => void): StudioMcpUpstream {
+  return fakeUpstream({
+    callTool: (_name, _args, options) => {
+      onSignal(options?.signal);
+      return new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+    },
+  });
+}
+
+describe("tool call deadlines and cancellation", () => {
+  it("cancels a tool call that outlives its deadline and reports it", async () => {
+    let upstreamSignal: AbortSignal | undefined;
+    const { broker } = await startBroker(
+      hangingUpstream((signal) => {
+        upstreamSignal = signal;
+      }),
+      { toolCallTimeoutMs: 100 },
+    );
+    const client = await connectClient(broker);
+
+    const started = Date.now();
+    const result = await client.callTool({ name: "execute_luau", arguments: {} });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toMatch(/did not finish within 0 seconds/);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(upstreamSignal?.aborted).toBe(true);
+  }, 15_000);
+
+  it("aborts the upstream call when the client cancels", async () => {
+    let upstreamSignal: AbortSignal | undefined;
+    const { broker } = await startBroker(
+      hangingUpstream((signal) => {
+        upstreamSignal = signal;
+      }),
+      { toolCallTimeoutMs: 60_000 },
+    );
+    const client = await connectClient(broker);
+
+    const controller = new AbortController();
+    const pending = client.callTool({ name: "execute_luau", arguments: {} }, undefined, {
+      signal: controller.signal,
+    });
+    await waitFor(() => upstreamSignal !== undefined);
+    controller.abort();
+    // The client's request is abandoned; what matters is that the helper call stops too.
+    await pending.catch(() => undefined);
+    await waitFor(() => upstreamSignal?.aborted === true);
+  }, 15_000);
+
+  it("cancels in-flight calls and drops connections when the broker closes", async () => {
+    let upstreamSignal: AbortSignal | undefined;
+    const { broker } = await startBroker(
+      hangingUpstream((signal) => {
+        upstreamSignal = signal;
+      }),
+      { toolCallTimeoutMs: 60_000 },
+    );
+    const client = await connectClient(broker);
+
+    const pending = client.callTool({ name: "execute_luau", arguments: {} }).catch(() => undefined);
+    await waitFor(() => upstreamSignal !== undefined);
+
+    const started = Date.now();
+    await broker.close();
+
+    expect(upstreamSignal?.aborted).toBe(true);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    // The client request was cut off; it may reject or simply never complete.
+    void pending;
+    await expect(fetch(broker.info.url)).rejects.toThrow();
+    await client.close().catch(() => undefined);
+  }, 15_000);
 });

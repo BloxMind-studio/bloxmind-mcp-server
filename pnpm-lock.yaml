@@ -175,6 +175,9 @@ importers:
 
   .:
     dependencies:
+      '@bloxmind/studio-bridge':
+        specifier: link:../bloxmind-desktop/packages/studio-bridge
+        version: link:../bloxmind-desktop/packages/studio-bridge
       '@modelcontextprotocol/sdk':
         specifier: 1.26.0
         version: 1.26.0(zod@4.6.7)

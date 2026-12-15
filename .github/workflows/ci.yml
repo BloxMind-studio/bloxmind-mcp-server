@@ -14,7 +14,20 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # The broker lives in the desktop repository as `@bloxmind/studio-bridge`
+      # and this package depends on it through `file:../bloxmind-desktop/...`,
+      # so both repositories are checked out side by side.
+      - name: Check out mcp-server
+        uses: actions/checkout@v4
+        with:
+          path: mcp-server
+
+      - name: Check out desktop (shared studio-bridge package)
+        uses: actions/checkout@v4
+        with:
+          repository: BloxMind-studio/bloxmind-desktop
+          path: bloxmind-desktop
+          token: ${{ secrets.BLOXMIND_CHECKOUT_TOKEN || github.token }}
 
       - uses: pnpm/action-setup@v4
         with:
@@ -23,16 +36,37 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
 
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm test
-      - run: pnpm build
+      # The bridge is compiled with the desktop's TypeScript, so its toolchain
+      # must exist. Scripts are skipped: Electron's binary download is not needed
+      # to compile a package.
+      - name: Install desktop toolchain
+        working-directory: bloxmind-desktop
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install
+        working-directory: mcp-server
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        working-directory: mcp-server
+        run: pnpm typecheck
+
+      - name: Lint
+        working-directory: mcp-server
+        run: pnpm lint
+
+      - name: Test
+        working-directory: mcp-server
+        run: pnpm test
+
+      - name: Build
+        working-directory: mcp-server
+        run: pnpm build
 
       # A green build is not enough: the built entrypoint must actually serve.
       - name: Runtime smoke test
+        working-directory: mcp-server
         run: |
           set -euo pipefail
           BLOXMIND_WORKSPACE="$RUNNER_TEMP/workspace" node dist/cli.js > "$RUNNER_TEMP/handshake.json" 2>"$RUNNER_TEMP/broker.log" &
